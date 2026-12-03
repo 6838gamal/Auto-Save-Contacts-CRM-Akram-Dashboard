@@ -42,6 +42,7 @@
                     <div class="code-input-group">
                         <input type="text" id="code" readonly placeholder="سيتم توليده تلقائياً">
                         <button type="button" onclick="setGeneratedCode()" title="توليد كود جديد">🎲</button>
+                        <button type="button" onclick="copyCode(document.getElementById('code').value, this)" title="نسخ الكود">📋</button>
                     </div>
                     <small id="code-warn" class="user-hint" style="color:#dc2626;"></small>
                 </div>
@@ -498,6 +499,56 @@
             return "5";
         }
 
+        /* ===== نسخ الكود ===== */
+        async function copyCode(code, btnEl) {
+            const text = String(code ?? "");
+            if (!text) return;
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                } else {
+                    // fallback للمتصفحات القديمة أو غير الآمنة (http)
+                    const ta = document.createElement("textarea");
+                    ta.value = text;
+                    ta.style.position = "fixed";
+                    ta.style.top = "-1000px";
+                    ta.style.opacity = "0";
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand("copy");
+                    document.body.removeChild(ta);
+                }
+                showCopyToast(`✅ تم نسخ الكود: ${text}`);
+                if (btnEl) {
+                    btnEl.classList.add("copied");
+                    const original = btnEl.textContent;
+                    btnEl.textContent = "✅";
+                    setTimeout(() => {
+                        btnEl.classList.remove("copied");
+                        btnEl.textContent = original;
+                    }, 1200);
+                }
+            } catch (err) {
+                showCopyToast(`❌ فشل النسخ: ${err.message}`, true);
+            }
+        }
+
+        let copyToastTimer = null;
+        function showCopyToast(msg, isError = false) {
+            let toast = document.getElementById("copy-toast");
+            if (!toast) {
+                toast = document.createElement("div");
+                toast.id = "copy-toast";
+                toast.className = "copy-toast";
+                document.body.appendChild(toast);
+            }
+            toast.textContent = msg;
+            toast.classList.toggle("error", !!isError);
+            toast.classList.add("show");
+            clearTimeout(copyToastTimer);
+            copyToastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+        }
+
         /* ===== الجدول ===== */
         function renderTable(data) {
             allSubs = data;
@@ -534,7 +585,11 @@
                 const encoded = encodeForAttr(s);
                 return `
                 <tr class="${rowClass}">
-                    <td data-label="الكود" class="code-cell mono">${escapeHtml(code)} ${codeBadge}</td>
+                    <td data-label="الكود" class="code-cell mono">
+                        <span class="code-text">${escapeHtml(code)}</span>
+                        <button class="btn-copy" onclick="copyCode('${escapeHtml(code)}', this)" title="نسخ الكود">📋</button>
+                        ${codeBadge}
+                    </td>
                     <td data-label="الخطة">${planLabel}</td>
                     <td data-label="الجهاز المرتبط" class="mono">${escapeHtml(String(deviceId))}</td>
                     <td data-label="آخر جهاز مستخدم" class="mono ${dup ? 'dup-cell' : ''}">${escapeHtml(String(lastDevice))}</td>
