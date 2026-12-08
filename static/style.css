@@ -60,6 +60,38 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
     margin-bottom: 25px;
 }
 
+/* ✨ رأس بطاقة النموذج (قابل للطي) */
+.form-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    padding: 4px 0 12px;
+    border-bottom: 1px solid #eef0ff;
+    margin-bottom: 12px;
+    user-select: none;
+}
+.form-card-header h2 {
+    margin: 0;
+    font-size: 17px;
+    color: #444;
+}
+.form-toggle-btn {
+    background: #eef0ff;
+    color: var(--primary-dark);
+    border: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s;
+}
+.form-toggle-btn:hover { background: #dde3ff; }
+
 #sub-form {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -345,36 +377,131 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
 }
 
 /* ============================================================
-   شريط البحث أعلى الجدول + مؤشر التحديث التلقائي
+   ✨ شريط الأدوات الموحّد فوق الجدول
    ============================================================ */
-.search-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
-.search-bar input {
-    flex: 1;
-    min-width: 180px;
+.table-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: linear-gradient(135deg, #f8f9ff 0%, #f0f4ff 100%);
+    border: 1px solid #eef0ff;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    position: sticky;
+    top: 8px;
+    z-index: 40;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+}
+
+.toolbar-search {
+    flex: 1 1 260px;
+    min-width: 200px;
+}
+.toolbar-search input {
+    width: 100%;
     padding: 10px 14px;
     border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 14px;
     font-family: inherit;
+    background: #fff;
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
-.search-bar input:focus {
+.toolbar-search input:focus {
     outline: none;
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(102,126,234,0.15);
 }
-.search-bar button {
-    padding: 10px 16px;
+
+.toolbar-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.tb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 9px 14px;
     border-radius: 8px;
     border: 1px solid var(--border);
-    background: #eef1f5;
+    background: #fff;
+    color: var(--text);
     cursor: pointer;
     font-weight: 600;
-    font-size: 14px;
-    transition: background 0.15s;
+    font-size: 13px;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
-.search-bar button:hover { background: #dfe4ea; }
+.tb-btn:hover {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+}
+.tb-btn:active { transform: scale(0.97); }
 
-/* مؤشر التحديث التلقائي */
+.tb-refresh .refresh-indicator {
+    width: 18px;
+    height: 18px;
+    background: transparent;
+    padding: 0;
+    font-size: 13px;
+    display: inline-flex;
+}
+.tb-refresh .refresh-indicator.spinning {
+    background: transparent;
+    animation: spin 0.6s linear;
+}
+
+.tb-export { background: #eef4ff; border-color: #d6e0ff; color: var(--primary-dark); }
+.tb-export:hover { background: var(--primary); color: #fff; }
+
+.tb-export-selected {
+    background: #fff8e6;
+    border-color: #ffe4a3;
+    color: #856404;
+}
+.tb-export-selected:hover { background: var(--warning); color: #fff; border-color: var(--warning); }
+.tb-export-selected.has-selection {
+    background: var(--warning);
+    color: #fff;
+    border-color: var(--warning);
+    box-shadow: 0 2px 8px rgba(255,165,2,0.35);
+}
+
+.tb-add {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+}
+.tb-add:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+
+.tb-divider {
+    width: 1px;
+    height: 24px;
+    background: #dde3ff;
+    margin: 0 4px;
+}
+
+.sel-count {
+    background: rgba(0,0,0,0.12);
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    min-width: 18px;
+    text-align: center;
+}
+.tb-export-selected.has-selection .sel-count {
+    background: rgba(255,255,255,0.3);
+}
+
+/* مؤشر التحديث التلقائي (احتياطي) */
 .refresh-indicator {
     display: inline-flex;
     align-items: center;
@@ -401,40 +528,6 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
 }
 
 /* ============================================================
-   ✨ شريط التصدير
-   ============================================================ */
-.export-bar {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 14px;
-    padding: 10px;
-    background: #f8f9ff;
-    border-radius: 10px;
-    border: 1px solid #eef0ff;
-}
-.export-bar button {
-    padding: 9px 16px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: #fff;
-    color: var(--text);
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 13.5px;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-.export-bar button:hover {
-    background: var(--primary);
-    color: #fff;
-    border-color: var(--primary);
-}
-.export-bar button:active { transform: scale(0.97); }
-
-/* ============================================================
    جدول الاشتراكات
    ============================================================ */
 .table-wrap {
@@ -451,7 +544,7 @@ table {
     background: white;
     border-radius: 10px;
     overflow: hidden;
-    min-width: 1600px; /* 20 عمود */
+    min-width: 1600px;
 }
 
 th, td {
@@ -809,6 +902,8 @@ td[data-label="الاسم الرباعي"] {
         box-shadow: 0 2px 10px rgba(0,0,0,0.06);
     }
     .form-card h2 { font-size: 15px; margin-bottom: 12px; }
+    .form-card-header { padding-bottom: 10px; margin-bottom: 10px; }
+    .form-card-header h2 { font-size: 15px; }
 
     #sub-form { grid-template-columns: 1fr; gap: 14px; }
 
@@ -846,7 +941,7 @@ td[data-label="الاسم الرباعي"] {
     .user-dropdown { max-height: 300px; }
     .user-item { padding: 14px; font-size: 15px; }
 
-    /* --- ✨ حقل الاسم الرباعي على الجوال --- */
+    /* --- حقل الاسم الرباعي على الجوال --- */
     .user-fullname-field input {
         padding: 13px 14px;
         font-size: 16px;
@@ -868,29 +963,41 @@ td[data-label="الاسم الرباعي"] {
         font-size: 14px;
     }
 
-    /* --- شريط البحث على الجوال --- */
-    .search-bar { flex-direction: column; gap: 8px; margin-bottom: 12px; align-items: stretch; }
-    .search-bar input { font-size: 16px; padding: 13px 14px; }
-    .search-bar button { width: 100%; padding: 13px; font-size: 15px; }
-    .refresh-indicator {
-        width: 100%;
-        height: 38px;
-        border-radius: 8px;
-        order: -1;
-    }
-
-    /* --- ✨ شريط التصدير على الجوال --- */
-    .export-bar {
+    /* --- شريط الأدوات على الجوال --- */
+    .table-toolbar {
         flex-direction: column;
-        padding: 8px;
-        margin-bottom: 12px;
+        align-items: stretch;
+        padding: 10px;
+        gap: 8px;
+        position: static;
     }
-    .export-bar button {
-        width: 100%;
-        padding: 13px;
-        font-size: 15px;
+    .toolbar-search { flex: 1 1 100%; }
+    .toolbar-search input {
+        padding: 13px 14px;
+        font-size: 16px;
+        border-radius: 10px;
+    }
+    .toolbar-actions {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+    }
+    .tb-btn {
         justify-content: center;
+        padding: 12px 8px;
+        font-size: 12.5px;
+        border-radius: 10px;
     }
+    .tb-divider { display: none; }
+    .tb-export-selected {
+        grid-column: 1 / -1;
+    }
+    .tb-add {
+        grid-column: 1 / -1;
+        padding: 13px;
+        font-size: 14px;
+    }
+    .tb-refresh { padding: 12px 8px; }
 
     /* --- تحويل الجدول إلى بطاقات --- */
     .table-wrap {
@@ -967,7 +1074,7 @@ td[data-label="الاسم الرباعي"] {
         text-align: right;
     }
 
-    /* ✨ خلية الاختيار على الجوال */
+    /* خلية الاختيار على الجوال */
     tbody td[data-label="اختيار"] {
         background: #f8f9ff;
         border-bottom: 1px solid #eef0ff;
@@ -980,7 +1087,7 @@ td[data-label="الاسم الرباعي"] {
     }
     .row-select { width: 22px; height: 22px; }
 
-    /* ✨ عمود الاسم الرباعي على الجوال */
+    /* عمود الاسم الرباعي على الجوال */
     tbody td[data-label="الاسم الرباعي"] {
         font-weight: 700;
         color: var(--primary-dark);
@@ -1094,8 +1201,8 @@ td[data-label="الاسم الرباعي"] {
     .detail-item { font-size: 12px; }
     .detail-value.mono { font-size: 11px; }
     .btn-copy { padding: 5px 8px; font-size: 14px; min-height: 30px; }
-    .export-bar button { font-size: 13.5px; padding: 11px; }
     .user-fullname-field input { font-size: 15px; }
+    .tb-btn { font-size: 11.5px; padding: 11px 6px; }
 }
 
 /* ============================================================
@@ -1110,4 +1217,6 @@ td[data-label="الاسم الرباعي"] {
     }
     tbody td[data-label="إجراءات"] { flex-direction: row; }
     .row-actions button { font-size: 14px !important; }
+    .toolbar-actions { grid-template-columns: repeat(2, 1fr); }
+    .tb-add { grid-column: 1 / -1; }
 }
