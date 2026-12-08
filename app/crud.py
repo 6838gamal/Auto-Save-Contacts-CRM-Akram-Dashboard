@@ -294,6 +294,7 @@ _DEVICE_COLUMNS_SQL = """
     used_contacts,
     bound_user_id,
     bound_ip,
+    user_fullname,          ← ✨✨ أضف هذا السطر فقط
     activated_at,
     expires_at,
     notes,
