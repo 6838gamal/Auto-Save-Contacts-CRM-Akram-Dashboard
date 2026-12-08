@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>لوحة إدارة أكواد الاشتراك</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -21,13 +21,20 @@
     <div class="container">
         <h1>📋 لوحة إدارة أكواد الاشتراك</h1>
 
-        <!-- بحث سريع -->
+        <!-- شريط البحث -->
         <div class="search-bar">
             <input type="text" id="table-search"
-                   placeholder="🔍 بحث في الجدول (كود، جهاز، IP، موديل، UUID...)"
+                   placeholder="🔍 بحث في الجدول (كود، جهاز، IP، موديل، UUID، اسم...)"
                    oninput="filterTable(this.value)">
             <span id="refresh-indicator" class="refresh-indicator" title="تحديث تلقائي كل 15 ثانية">🔄</span>
             <button type="button" onclick="loadSubs(false)">🔄 تحديث</button>
+        </div>
+
+        <!-- ✨ شريط التصدير -->
+        <div class="export-bar">
+            <button type="button" onclick="exportAll('csv')">⬇️ تصدير CSV (الكل)</button>
+            <button type="button" onclick="exportAll('xlsx')">⬇️ تصدير XLSX (الكل)</button>
+            <button type="button" onclick="openExportPicker()">🎯 تصدير المحدد</button>
         </div>
 
         <!-- نموذج إضافة/تعديل -->
@@ -84,6 +91,15 @@
                     <small id="user-selected-hint" class="user-hint"></small>
                 </div>
 
+                <!-- ✨ حقل الاسم الرباعي -->
+                <div class="user-fullname-field">
+                    <label for="user_fullname">👤 الاسم الرباعي للمستخدم</label>
+                    <input type="text" id="user_fullname"
+                           placeholder="مثال: محمد أحمد علي محمود"
+                           maxlength="120">
+                    <small class="user-hint">يُحفظ مع الجهاز ويظهر في الجدول والتصدير</small>
+                </div>
+
                 <!-- بطاقة تفاصيل الجهاز -->
                 <div id="user-details-card" class="user-details-card hidden" style="grid-column:1/-1;">
                     <div class="detail-item"><span class="detail-label">🆔 معرّف الجهاز</span><span class="detail-value mono" id="detail-id">-</span></div>
@@ -98,6 +114,12 @@
                     <div class="detail-item"><span class="detail-label">👁️ آخر ظهور</span><span class="detail-value" id="detail-last-seen">-</span></div>
                     <div class="detail-item"><span class="detail-label">🔧 UUID التثبيت</span><span class="detail-value mono" id="detail-install-uuid">-</span></div>
                     <div class="detail-item"><span class="detail-label">📦 إصدار التطبيق</span><span class="detail-value" id="detail-app-version">-</span></div>
+
+                    <!-- ✨ أزرار تصدير جهات الاتصال -->
+                    <div class="detail-actions">
+                        <button type="button" onclick="exportUserContacts('csv')">📇 تصدير جهات الجهاز (CSV)</button>
+                        <button type="button" onclick="exportUserContacts('xlsx')">📊 تصدير جهات الجهاز (XLSX)</button>
+                    </div>
                 </div>
 
                 <!-- IP المرتبط -->
@@ -132,9 +154,11 @@
             <table>
                 <thead>
                     <tr>
+                        <th><input type="checkbox" id="select-all" onchange="toggleSelectAll(this.checked)" title="تحديد الكل"></th>
                         <th>الكود</th>
                         <th>الخطة</th>
                         <th>الجهاز المرتبط</th>
+                        <th>الاسم الرباعي</th>
                         <th>آخر جهاز مستخدم</th>
                         <th>الموديل</th>
                         <th>نظام التشغيل</th>
@@ -162,6 +186,7 @@
     <script>
         const API = "/api/subscriptions";
         const USERS_API = "/api/users";
+        const EXPORT_API = "/api/export";
         let retryTimer = null;
 
         const PLANS = {
@@ -183,7 +208,7 @@
         function hashData(data) {
             try {
                 return data.map(s =>
-                    `${s.code}|${s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.last_used_user_id || ""}|${s.last_seen || ""}`
+                    `${s.code}|${s.bound_user_id}|${s.expires_at}|${s.is_active}|${s.last_used_user_id || ""}|${s.last_seen || ""}|${s.user_fullname || ""}`
                 ).join("§");
             } catch { return String(Date.now()); }
         }
@@ -198,16 +223,11 @@
         function startAutoRefresh() {
             stopAutoRefresh();
             autoRefreshTimer = setInterval(() => {
-                if (document.visibilityState === "visible") {
-                    loadSubs(true);
-                }
+                if (document.visibilityState === "visible") loadSubs(true);
             }, AUTO_REFRESH_MS);
         }
         function stopAutoRefresh() {
-            if (autoRefreshTimer) {
-                clearInterval(autoRefreshTimer);
-                autoRefreshTimer = null;
-            }
+            if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
         }
 
         document.addEventListener("visibilitychange", () => {
@@ -249,18 +269,16 @@
             verifyCodeOnServer(code);
         }
 
-        // ✨ التحقق من وجود الكود عبر endpoint مخصص (لا يرجع 404)
         async function verifyCodeOnServer(code) {
             try {
                 const res = await fetch(`${API}/check-code/${encodeURIComponent(code)}`);
                 if (res.ok) {
                     const data = await res.json();
                     if (data.exists) {
-                        document.getElementById("code-warn").textContent =
-                            "⚠️ هذا الكود موجود مسبقاً، أعد التوليد.";
+                        document.getElementById("code-warn").textContent = "⚠️ هذا الكود موجود مسبقاً، أعد التوليد.";
                     }
                 }
-            } catch { /* تجاهل */ }
+            } catch {}
         }
 
         function scheduleRetry() {
@@ -342,6 +360,30 @@
             return max != null ? `${used} / ${max}` : `${used} / ∞`;
         }
 
+        /* ===== ✨ إزالة تكرار المستخدمين ===== */
+        function dedupeUsers(list) {
+            const seen = new Map();
+            for (const u of list) {
+                const key = String(userId(u) || u.install_uuid || "").trim();
+                if (!key) continue;
+                if (!seen.has(key)) {
+                    seen.set(key, u);
+                } else {
+                    const prev = seen.get(key);
+                    const merged = { ...prev };
+                    for (const [k, v] of Object.entries(u)) {
+                        if (v !== null && v !== undefined && v !== "" && !merged[k]) merged[k] = v;
+                    }
+                    if (u.last_seen && (!prev.last_seen || new Date(u.last_seen) > new Date(prev.last_seen))) {
+                        merged.last_seen = u.last_seen;
+                    }
+                    if (u.user_fullname) merged.user_fullname = u.user_fullname;
+                    seen.set(key, merged);
+                }
+            }
+            return Array.from(seen.values());
+        }
+
         /* ===== كشف تكرار الكود ===== */
         function isDuplicated(s) {
             const last = s.last_used_user_id || s.used_by_user_id || s.current_user_id;
@@ -374,13 +416,16 @@
                     const id = userId(u);
                     const ip = userIp(u);
                     const model = userModel(u);
+                    const fn = u.user_fullname || "";
                     const ipHtml = ip ? `<span class="user-ip">🌐 ${escapeHtml(String(ip))}</span>` : "";
                     const modelHtml = model ? `<span class="user-ip">📱 ${escapeHtml(String(model))}</span>` : "";
+                    const fnHtml = fn ? `<span class="user-fullname-badge">👤 ${escapeHtml(fn)}</span>` : "";
                     const encoded = encodeForAttr(u);
                     return `
                     <div class="user-item" onclick="selectUser(JSON.parse(decodeURIComponent('${encoded}')))">
                         <div class="user-info">
                             <span class="user-name mono">${escapeHtml(String(id))}</span>
+                            ${fnHtml}
                         </div>
                         ${modelHtml}
                         ${ipHtml}
@@ -393,9 +438,9 @@
         function showUserDropdown(filter = "") {
             clearTimeout(userSearchTimer);
             userSearchTimer = setTimeout(async () => {
-                const list = await searchUsers(filter);
-                allUsers = list;
-                renderUserDropdown(list, filter);
+                const raw = await searchUsers(filter);
+                allUsers = dedupeUsers(raw);
+                renderUserDropdown(allUsers, filter);
             }, 300);
         }
 
@@ -406,6 +451,7 @@
                 document.getElementById("user-search").value = userName(u);
             }
             document.getElementById("bound_ip").value = userIp(u) || "";
+            document.getElementById("user_fullname").value = u.user_fullname || "";
             showUserDetails(u);
             const hint = document.getElementById("user-selected-hint");
             hint.textContent = `✅ مرتبط بالجهاز: ${userId(u)}`;
@@ -439,6 +485,7 @@
             document.getElementById("bound_user_id").value = "";
             document.getElementById("user-search").value = "";
             document.getElementById("bound_ip").value = "";
+            document.getElementById("user_fullname").value = "";
             document.getElementById("user-selected-hint").textContent = "";
             document.getElementById("user-dropdown").classList.add("hidden");
             hideUserDetails();
@@ -486,8 +533,7 @@
             const start = new Date(startVal + "T00:00:00");
             const end = new Date(start);
             end.setMonth(end.getMonth() + plan.months);
-            const ms = end.getTime();
-            document.getElementById("expires_at").value = ms;
+            document.getElementById("expires_at").value = end.getTime();
             document.getElementById("expires_display").value = end.toLocaleDateString("ar-EG");
         }
 
@@ -495,8 +541,7 @@
             if (!s.expires_at || !s.created_at) return "12";
             const diffMs = Number(s.expires_at) - new Date(s.created_at).getTime();
             const days = diffMs / (1000 * 60 * 60 * 24);
-            if (days > 200) return "12";
-            return "5";
+            return days > 200 ? "12" : "5";
         }
 
         /* ===== نسخ الكود ===== */
@@ -507,7 +552,6 @@
                 if (navigator.clipboard && window.isSecureContext) {
                     await navigator.clipboard.writeText(text);
                 } else {
-                    // fallback للمتصفحات القديمة أو غير الآمنة (http)
                     const ta = document.createElement("textarea");
                     ta.value = text;
                     ta.style.position = "fixed";
@@ -554,7 +598,7 @@
             allSubs = data;
             const tbody = document.getElementById("subs-table");
             if (!data.length) {
-                tbody.innerHTML = `<tr><td colspan="18" style="text-align:center;padding:24px;">لا توجد أكواد بعد</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="20" style="text-align:center;padding:24px;">لا توجد أكواد بعد</td></tr>`;
                 return;
             }
             tbody.innerHTML = data.map(s => {
@@ -562,6 +606,7 @@
                 const planKey = inferPlanKey(s);
                 const planLabel = PLANS[planKey]?.label || "-";
                 const deviceId = s.bound_user_id || "-";
+                const fullName = s.user_fullname || "-";
                 const lastDevice = s.last_used_user_id || s.used_by_user_id || "-";
                 const model = s.device_model || "-";
                 const os = s.os_version || "-";
@@ -585,6 +630,10 @@
                 const encoded = encodeForAttr(s);
                 return `
                 <tr class="${rowClass}">
+                    <td data-label="اختيار">
+                        <input type="checkbox" class="row-select" data-code="${escapeHtml(code)}"
+                               onchange="onRowSelectChange(this)">
+                    </td>
                     <td data-label="الكود" class="code-cell mono">
                         <span class="code-text">${escapeHtml(code)}</span>
                         <button class="btn-copy" onclick="copyCode('${escapeHtml(code)}', this)" title="نسخ الكود">📋</button>
@@ -592,6 +641,7 @@
                     </td>
                     <td data-label="الخطة">${planLabel}</td>
                     <td data-label="الجهاز المرتبط" class="mono">${escapeHtml(String(deviceId))}</td>
+                    <td data-label="الاسم الرباعي">${escapeHtml(String(fullName))}</td>
                     <td data-label="آخر جهاز مستخدم" class="mono ${dup ? 'dup-cell' : ''}">${escapeHtml(String(lastDevice))}</td>
                     <td data-label="الموديل">${escapeHtml(String(model))}</td>
                     <td data-label="نظام التشغيل">${escapeHtml(String(os))}</td>
@@ -637,7 +687,6 @@
                 cancelRetry();
                 const data = await res.json();
                 const newHash = hashData(data);
-
                 if (newHash !== lastDataHash || !silent) {
                     lastDataHash = newHash;
                     renderTable(data);
@@ -659,6 +708,7 @@
             const filtered = allSubs.filter(s => {
                 return String(s.code ?? "").toLowerCase().includes(query)
                     || String(s.bound_user_id ?? "").toLowerCase().includes(query)
+                    || String(s.user_fullname ?? "").toLowerCase().includes(query)
                     || String(s.bound_ip ?? "").toLowerCase().includes(query)
                     || String(s.public_ip ?? "").toLowerCase().includes(query)
                     || String(s.local_ip ?? "").toLowerCase().includes(query)
@@ -670,19 +720,19 @@
         }
 
         async function toggleActive(code) {
-            const result = await safeFetch(
-                `${API}/${encodeURIComponent(code)}/toggle`,
-                { method: "PATCH" }
-            );
+            const result = await safeFetch(`${API}/${encodeURIComponent(code)}/toggle`, { method: "PATCH" });
             if (result) loadSubs(false);
         }
 
         async function regenCode(oldCode) {
             if (!confirm(`هل تريد توليد كود جديد بدلاً من "${oldCode}"؟`)) return;
-            const result = await safeFetch(
-                `${API}/${encodeURIComponent(oldCode)}/regenerate`,
-                { method: "POST" }
-            );
+            const result = await safeFetch(`${API}/${encodeURIComponent(oldCode)}/regenerate`, { method: "POST" });
+            if (result) loadSubs(false);
+        }
+
+        async function deleteSub(code) {
+            if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return;
+            const result = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" });
             if (result) loadSubs(false);
         }
 
@@ -697,6 +747,7 @@
 
             const planKey = document.getElementById("plan_select").value;
             const plan = PLANS[planKey];
+            const fullName = document.getElementById("user_fullname").value.trim() || null;
 
             const body = {
                 code: codeValue,
@@ -710,6 +761,7 @@
                 used_contacts: 0,
                 bound_user_id: document.getElementById("bound_user_id").value || null,
                 bound_ip: document.getElementById("bound_ip").value.trim() || null,
+                user_fullname: fullName,
                 expires_at: document.getElementById("expires_at").value
                     ? parseInt(document.getElementById("expires_at").value, 10) : null,
                 notes: document.getElementById("notes").value.trim(),
@@ -735,6 +787,7 @@
             document.getElementById("sub-code-hidden").value = s.code;
             document.getElementById("code").value = s.code;
             document.getElementById("bound_ip").value = s.bound_ip || "";
+            document.getElementById("user_fullname").value = s.user_fullname || "";
 
             const planKey = inferPlanKey(s);
             document.getElementById("plan_select").value = planKey;
@@ -765,20 +818,16 @@
                         last_seen: s.last_seen,
                         used_contacts: s.used_contacts,
                         max_contacts: s.max_contacts,
+                        user_fullname: s.user_fullname,
                     });
                 }
             } else {
                 clearUser();
+                document.getElementById("user_fullname").value = s.user_fullname || "";
             }
 
             document.getElementById("form-title").textContent = "✏️ تعديل الكود: " + s.code;
             window.scrollTo({ top: 0, behavior: "smooth" });
-        }
-
-        async function deleteSub(code) {
-            if (!confirm(`هل أنت متأكد من حذف الكود "${code}"؟`)) return;
-            const result = await safeFetch(`${API}/${encodeURIComponent(code)}`, { method: "DELETE" });
-            if (result) loadSubs(false);
         }
 
         /* ===== إعادة تعيين ===== */
@@ -792,6 +841,58 @@
             document.getElementById("form-title").textContent = "➕ إضافة كود اشتراك جديد";
             clearUser();
             setGeneratedCode();
+        }
+
+        /* ===== ✨ التصدير ===== */
+        function getSelectedCodes() {
+            return Array.from(document.querySelectorAll(".row-select:checked"))
+                .map(cb => cb.dataset.code);
+        }
+
+        function toggleSelectAll(checked) {
+            document.querySelectorAll(".row-select").forEach(cb => {
+                cb.checked = checked;
+                cb.closest("tr").classList.toggle("row-selected", checked);
+            });
+        }
+
+        function onRowSelectChange(cb) {
+            cb.closest("tr").classList.toggle("row-selected", cb.checked);
+            const all = document.querySelectorAll(".row-select");
+            const checked = document.querySelectorAll(".row-select:checked");
+            const master = document.getElementById("select-all");
+            if (master) {
+                master.checked = all.length > 0 && all.length === checked.length;
+                master.indeterminate = checked.length > 0 && checked.length < all.length;
+            }
+        }
+
+        function exportAll(format) {
+            if (!allSubs.length) { alert("لا توجد بيانات للتصدير"); return; }
+            window.location.href = `${EXPORT_API}/subscriptions?format=${format}`;
+        }
+
+        function openExportPicker() {
+            const selected = getSelectedCodes();
+            if (!selected.length) {
+                if (!confirm("لم تحدد أي سجل. هل تريد تصدير الكل؟")) return;
+                return exportAll("csv");
+            }
+            const format = prompt("اختر صيغة التصدير: اكتب csv أو xlsx", "csv");
+            if (!format) return;
+            const fmt = format.toLowerCase();
+            if (fmt !== "csv" && fmt !== "xlsx") {
+                alert("صيغة غير مدعومة. استخدم csv أو xlsx");
+                return;
+            }
+            const codes = encodeURIComponent(selected.join(","));
+            window.location.href = `${EXPORT_API}/subscriptions?format=${fmt}&codes=${codes}`;
+        }
+
+        async function exportUserContacts(format = "csv") {
+            const uid = document.getElementById("bound_user_id").value;
+            if (!uid) { alert("اختر جهازاً أولاً"); return; }
+            window.location.href = `${EXPORT_API}/contacts/${encodeURIComponent(uid)}?format=${format}`;
         }
 
         /* ===== التهيئة ===== */
