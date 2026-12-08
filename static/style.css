@@ -135,30 +135,26 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
 .code-input-group button:hover { background: var(--primary-dark); }
 
 /* ============================================================
-   صفوف الـ checkbox
+   ✨ حقل الاسم الرباعي
    ============================================================ */
-.checkbox-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 12px;
-    background: #fff;
+.user-fullname-field {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+}
+.user-fullname-field input {
+    width: 100%;
+    padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    font-size: 13px;
-    cursor: pointer;
-    user-select: none;
-    color: var(--text);
-    transition: border-color 0.15s, background 0.15s;
+    font-size: 14px;
+    font-family: inherit;
+    background: #fff;
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
-.checkbox-row:hover { border-color: var(--primary); background: #f0f4ff; }
-.checkbox-row input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--primary);
-    cursor: pointer;
-    flex-shrink: 0;
+.user-fullname-field input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(102,126,234,0.15);
 }
 
 /* ============================================================
@@ -271,6 +267,14 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
     padding: 2px 8px;
     border-radius: 4px;
 }
+.user-item .user-fullname-badge {
+    font-size: 12px;
+    color: var(--primary-dark);
+    background: #eef0ff;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+}
 .user-empty {
     padding: 14px;
     text-align: center;
@@ -307,6 +311,38 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
 .detail-label { color: var(--muted); font-weight: 600; }
 .detail-value { color: var(--text); font-weight: 600; word-break: break-all; }
 .detail-value.mono { font-family: 'Courier New', monospace; font-size: 12px; }
+
+/* ✨ أزرار تصدير جهات الاتصال */
+.user-details-card .detail-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px dashed #e2e8f0;
+}
+.user-details-card .detail-actions button {
+    flex: 1;
+    padding: 9px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+.user-details-card .detail-actions button:hover {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+}
 
 /* ============================================================
    شريط البحث أعلى الجدول + مؤشر التحديث التلقائي
@@ -365,6 +401,40 @@ h2 { margin-bottom: 15px; color: #444; font-size: 18px; }
 }
 
 /* ============================================================
+   ✨ شريط التصدير
+   ============================================================ */
+.export-bar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding: 10px;
+    background: #f8f9ff;
+    border-radius: 10px;
+    border: 1px solid #eef0ff;
+}
+.export-bar button {
+    padding: 9px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13.5px;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.export-bar button:hover {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+}
+.export-bar button:active { transform: scale(0.97); }
+
+/* ============================================================
    جدول الاشتراكات
    ============================================================ */
 .table-wrap {
@@ -381,7 +451,7 @@ table {
     background: white;
     border-radius: 10px;
     overflow: hidden;
-    min-width: 1400px; /* 18 عمود */
+    min-width: 1600px; /* 20 عمود */
 }
 
 th, td {
@@ -405,11 +475,34 @@ th {
 tr:hover { background: #f5f7ff; }
 tbody tr:last-child td { border-bottom: none; }
 
-.code-cell {
-    font-family: 'Courier New', monospace;
-    font-weight: 700;
-    color: var(--primary-dark);
-    letter-spacing: 0.5px;
+/* ✨ عمود الاختيار */
+.row-select {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary);
+    cursor: pointer;
+    vertical-align: middle;
+}
+th input[type="checkbox"]#select-all {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+/* ✨ الصفوف المحددة */
+tbody tr.row-selected {
+    background: #eef4ff !important;
+}
+tbody tr.row-selected:hover { background: #dde8ff !important; }
+
+/* ✨ عمود الاسم الرباعي */
+td[data-label="الاسم الرباعي"] {
+    font-weight: 600;
+    color: #1e293b;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* ============================================================
@@ -736,9 +829,6 @@ tbody tr:last-child td { border-bottom: none; }
     .code-input-group input { font-size: 16px; padding: 13px 12px; }
     .code-input-group button { min-width: 50px; font-size: 20px; border-radius: 10px; }
 
-    .checkbox-row { padding: 14px; font-size: 14px; border-radius: 10px; }
-    .checkbox-row input[type="checkbox"] { width: 22px; height: 22px; }
-
     .form-actions { flex-direction: column; gap: 10px; margin-top: 6px; }
     #sub-form button {
         width: 100%;
@@ -756,11 +846,26 @@ tbody tr:last-child td { border-bottom: none; }
     .user-dropdown { max-height: 300px; }
     .user-item { padding: 14px; font-size: 15px; }
 
+    /* --- ✨ حقل الاسم الرباعي على الجوال --- */
+    .user-fullname-field input {
+        padding: 13px 14px;
+        font-size: 16px;
+        border-radius: 10px;
+    }
+
     /* --- بطاقة تفاصيل الجهاز على الجوال --- */
     .user-details-card {
         grid-template-columns: 1fr;
         padding: 12px;
         gap: 8px;
+    }
+    .user-details-card .detail-actions {
+        flex-direction: column;
+    }
+    .user-details-card .detail-actions button {
+        width: 100%;
+        padding: 13px;
+        font-size: 14px;
     }
 
     /* --- شريط البحث على الجوال --- */
@@ -772,6 +877,19 @@ tbody tr:last-child td { border-bottom: none; }
         height: 38px;
         border-radius: 8px;
         order: -1;
+    }
+
+    /* --- ✨ شريط التصدير على الجوال --- */
+    .export-bar {
+        flex-direction: column;
+        padding: 8px;
+        margin-bottom: 12px;
+    }
+    .export-bar button {
+        width: 100%;
+        padding: 13px;
+        font-size: 15px;
+        justify-content: center;
     }
 
     /* --- تحويل الجدول إلى بطاقات --- */
@@ -787,6 +905,8 @@ tbody tr:last-child td { border-bottom: none; }
         width: 100%;
         min-width: 0;
     }
+
+    table { min-width: 0 !important; }
 
     thead { display: none; }
 
@@ -817,6 +937,11 @@ tbody tr:last-child td { border-bottom: none; }
     }
     tbody tr.row-duplicate::before { background: var(--danger); }
 
+    tbody tr.row-selected {
+        background: #eef4ff !important;
+        border-color: var(--primary);
+    }
+
     tbody td {
         display: flex;
         justify-content: space-between;
@@ -840,6 +965,26 @@ tbody tr:last-child td { border-bottom: none; }
         flex-shrink: 0;
         min-width: 90px;
         text-align: right;
+    }
+
+    /* ✨ خلية الاختيار على الجوال */
+    tbody td[data-label="اختيار"] {
+        background: #f8f9ff;
+        border-bottom: 1px solid #eef0ff;
+        padding: 8px 14px;
+        min-height: 0;
+    }
+    tbody td[data-label="اختيار"]::before {
+        content: "تحديد للتصدير";
+        color: var(--primary-dark);
+    }
+    .row-select { width: 22px; height: 22px; }
+
+    /* ✨ عمود الاسم الرباعي على الجوال */
+    tbody td[data-label="الاسم الرباعي"] {
+        font-weight: 700;
+        color: var(--primary-dark);
+        background: #f8f9ff;
     }
 
     /* خانة الكود تبرز كعنوان */
@@ -873,7 +1018,7 @@ tbody tr:last-child td { border-bottom: none; }
 
     /* إشعار النسخ على الجوال */
     .copy-toast {
-        bottom: 90px;      /* فوق الزر العائم وشريط التنبيه */
+        bottom: 90px;
         left: 12px;
         right: 12px;
         transform: translateY(20px);
@@ -881,9 +1026,7 @@ tbody tr:last-child td { border-bottom: none; }
         font-size: 13px;
         padding: 12px 14px;
     }
-    .copy-toast.show {
-        transform: translateY(0);
-    }
+    .copy-toast.show { transform: translateY(0); }
 
     /* خانة الإجراءات: أزرار بعرض البطاقة */
     tbody td[data-label="إجراءات"] {
@@ -951,6 +1094,8 @@ tbody tr:last-child td { border-bottom: none; }
     .detail-item { font-size: 12px; }
     .detail-value.mono { font-size: 11px; }
     .btn-copy { padding: 5px 8px; font-size: 14px; min-height: 30px; }
+    .export-bar button { font-size: 13.5px; padding: 11px; }
+    .user-fullname-field input { font-size: 15px; }
 }
 
 /* ============================================================
