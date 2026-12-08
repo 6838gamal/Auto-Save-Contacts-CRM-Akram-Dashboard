@@ -21,7 +21,7 @@ def get_subscriptions(db: Session, skip: int = 0, limit: int = 1000):
 
 def get_subscriptions_full(db: Session, skip: int = 0, limit: int = 1000):
     """
-    ✨ النسخة الكاملة: ترجع كل الأعمدة (بما فيها حقول الجهاز)
+    النسخة الكاملة: ترجع كل الأعمدة (بما فيها حقول الجهاز)
     + آخر جهاز استخدم الكود (last_used_user_id) لكشف التكرار.
 
     تعمل مع أو بدون جدول code_usage_logs — إن لم يوجد،
@@ -142,7 +142,7 @@ def get_subscription_by_user(db: Session, user_id: str):
 
 
 # ============================================================
-# ✨ إعادة توليد كود اشتراك — تغيير المفتاح الأساسي في نفس السجل
+# إعادة توليد كود اشتراك — تغيير المفتاح الأساسي في نفس السجل
 # ============================================================
 
 def rename_subscription_code(db: Session, old_code: str, new_code: str):
@@ -167,7 +167,7 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
     if not db_sub:
         return None
 
-    # ✨ انقل سجلات الاستخدام (إن وُجد الجدول)
+    # انقل سجلات الاستخدام (إن وُجد الجدول)
     if _table_exists(db, "code_usage_logs"):
         try:
             db.execute(
@@ -189,7 +189,7 @@ def rename_subscription_code(db: Session, old_code: str, new_code: str):
 
 
 # ============================================================
-# ✨ سجل استخدامات الأكواد (لكشف التكرار)
+# سجل استخدامات الأكواد (لكشف التكرار)
 # ============================================================
 
 def log_code_usage(
@@ -294,7 +294,7 @@ _DEVICE_COLUMNS_SQL = """
     used_contacts,
     bound_user_id,
     bound_ip,
-    user_fullname,          ← ✨✨ أضف هذا السطر فقط
+    user_fullname,
     activated_at,
     expires_at,
     notes,
@@ -377,6 +377,7 @@ def search_devices(db: Session, query: str, limit: int = 50):
             OR install_uuid ILIKE :q
             OR android_id ILIKE :q
             OR os_version ILIKE :q
+            OR user_fullname ILIKE :q
         ORDER BY COALESCE(last_seen, updated_at) DESC
         LIMIT :limit
     """)
