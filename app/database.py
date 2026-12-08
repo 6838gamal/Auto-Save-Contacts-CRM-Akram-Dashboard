@@ -36,7 +36,7 @@ Base = declarative_base()
 
 
 # ═══════════════════════════════════════════════════════════
-#  ✨ جديد: أعمدة الجهاز — تُضاف تلقائياً عند بدء السيرفر
+#  أعمدة الجهاز — تُضاف تلقائياً عند بدء السيرفر
 # ═══════════════════════════════════════════════════════════
 
 _DEVICE_COLUMN_MIGRATIONS = [
@@ -65,6 +65,35 @@ _DEVICE_COLUMN_MIGRATIONS = [
 ]
 
 
+# ═══════════════════════════════════════════════════════════
+#  ✨✨ جديد: أعمدة وجداول الميزات الجديدة
+# ═══════════════════════════════════════════════════════════
+
+_FEATURE_MIGRATIONS = [
+    # 1) الاسم الرباعي في subscription_codes
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS user_fullname VARCHAR(120)",
+    "CREATE INDEX IF NOT EXISTS ix_sub_fullname ON subscription_codes(user_fullname) WHERE user_fullname IS NOT NULL",
+
+    # 2) جدول جهات الاتصال
+    """
+    CREATE TABLE IF NOT EXISTS contacts (
+        id SERIAL PRIMARY KEY,
+        device_id VARCHAR NOT NULL,
+        name VARCHAR(120),
+        phone VARCHAR(40),
+        email VARCHAR(120),
+        notes TEXT,
+        extra_json TEXT,
+        saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_contacts_device ON contacts(device_id)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_phone ON contacts(phone)",
+    "CREATE INDEX IF NOT EXISTS ix_contacts_device_saved ON contacts(device_id, saved_at DESC)",
+]
+
+
 def _ensure_device_columns() -> bool:
     """
     يضمن وجود أعمدة الجهاز في جدول subscription_codes.
@@ -81,6 +110,27 @@ def _ensure_device_columns() -> bool:
         return True
     except Exception as e:
         logger.error(f"❌ فشل إضافة أعمدة الجهاز: {e}")
+        return False
+
+
+def _ensure_feature_columns() -> bool:
+    """
+    ✨ يضمن وجود أعمدة وجداول الميزات الجديدة:
+    - user_fullname (الاسم الرباعي)
+    - contacts (جهات الاتصال)
+    آمن للتشغيل المتكرر.
+    """
+    if engine is None:
+        return False
+    try:
+        with engine.connect() as conn:
+            for stmt in _FEATURE_MIGRATIONS:
+                conn.execute(text(stmt))
+            conn.commit()
+        logger.info("✅ تم التحقق من أعمدة وجداول الميزات الجديدة (user_fullname, contacts)")
+        return True
+    except Exception as e:
+        logger.error(f"❌ فشل إضافة أعمدة/جداول الميزات: {e}")
         return False
 
 
@@ -117,8 +167,11 @@ def init_db(max_retries: int = 10, delay: int = 3) -> bool:
                 Base.metadata.create_all(bind=engine)
                 logger.info("✅ تم الاتصال بقاعدة البيانات وإنشاء الجداول")
 
-                # ✨ جديد: أضف أعمدة الجهاز إن لم تكن موجودة
+                # أضف أعمدة الجهاز إن لم تكن موجودة
                 _ensure_device_columns()
+
+                # ✨ أضف أعمدة/جداول الميزات الجديدة
+                _ensure_feature_columns()
 
                 return True
             except Exception as e:
