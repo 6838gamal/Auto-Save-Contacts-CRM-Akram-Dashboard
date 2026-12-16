@@ -112,6 +112,13 @@
                     <button class="btn-export" onclick="exportAll('csv')">CSV ⬇️</button>
                     <button class="btn-export" onclick="exportAll('xlsx')">Excel 📊</button>
                     <button class="btn-export" onclick="openExportPicker()">تصدير المحدد 🎯</button>
+                    <!-- ↓↓ جديد: استيراد/تصدير قاعدة البيانات ↓↓ -->
+                    <button class="btn-export" onclick="exportDatabase('json')">💾 تصدير القاعدة (JSON)</button>
+                    <button class="btn-export" onclick="exportDatabase('xlsx')">💾 تصدير القاعدة (Excel)</button>
+                    <button class="btn-export" onclick="document.getElementById('db-import-file').click()">📥 استيراد</button>
+                    <input type="file" id="db-import-file" accept=".json,.csv"
+                           style="display:none" onchange="importDatabase(this)">
+                    <!-- ↑↑ جديد ↑↑ -->
                 </div>
                 <div class="refresh-info" onclick="loadSubs(false)" style="cursor:pointer;">
                     <span>تحديث الآن</span> <span id="refresh-indicator">🔄</span>
@@ -238,6 +245,26 @@
             </form>
         </div>
     </div>
+
+    <!-- ↓↓ جديد: نافذة معاينة الاستيراد ↓↓ -->
+    <div class="modal-overlay hidden" id="import-modal-overlay"
+         onclick="closeImportModal(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2>معاينة الاستيراد</h2>
+                <button class="close-btn" type="button"
+                        onclick="closeImportModal()">✖</button>
+            </div>
+            <div id="import-summary" style="padding:15px; line-height:2;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn-cancel"
+                        onclick="closeImportModal()">إلغاء ✖</button>
+                <button type="button" class="btn-save"
+                        onclick="confirmImport()">تأكيد الاستيراد 💾</button>
+            </div>
+        </div>
+    </div>
+    <!-- ↑↑ جديد ↑↑ -->
 
     <script>
         /* نفس السكريبت السابق بالكامل مع إضافة دالة فتح/إغلاق القائمة في الجوال */
@@ -460,6 +487,175 @@
             const result = await safeFetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
             if (result) { closeModal(); loadSubs(false); }
         });
+
+        /* ═══════════════════════════════════════════════════
+           جديد: استيراد/تصدير قاعدة البيانات
+           ═══════════════════════════════════════════════════ */
+        const DB_API = "/api/database";
+        let pendingImportData = null;
+
+        // تصدير كامل القاعدة
+        async function exportDatabase(format = "json") {
+            try {
+                const url = `${DB_API}/export?format=${format}&contacts=true`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const blob = await res.blob();
+                const dlUrl = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = dlUrl;
+                a.download = `subscriptions_db_${new Date().toISOString().slice(0,10)}.${format}`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(dlUrl);
+                showCopyToast("✅ تم تصدير قاعدة البيانات");
+            } catch (err) {
+                alert(`❌ فشل التصدير: ${err.message}`);
+            }
+        }
+
+        // استيراد: قراءة الملف ثم معاينة
+        async function importDatabase(inputEl) {
+            const file = inputEl.files[0];
+            if (!file) return;
+            try {
+                let payload;
+
+                if (file.name.endsWith(".json")) {
+                    const text = await file.text();
+                    payload = JSON.parse(text);
+                } else if (file.name.endsWith(".csv")) {
+                    const text = await file.text();
+                    payload = { subscriptions: parseCsvToSubs(text), contacts: [] };
+                } else {
+                    throw new Error("صيغة غير مدعومة. استخدم JSON أو CSV.");
+                }
+
+                const subs = payload.subscriptions
+                          || (Array.isArray(payload) ? payload : [])
+                          || [];
+
+                if (!subs.length) {
+                    throw new Error("الملف لا يحتوي على بيانات صالحة");
+                }
+
+                // معاينة محلية (تخمينية) — الخادم هو المرجع النهائي
+                const existingCodes = new Set(
+                    allSubs.map(s => String(s.code).toUpperCase())
+                );
+                const existingUuids = new Set(
+                    allSubs.map(s => s.install_uuid).filter(Boolean).map(String)
+                );
+                const existingUids = new Set(
+                    allSubs.map(s => s.bound_user_id).filter(Boolean).map(String)
+                );
+
+                let newCount = 0, dupCode = 0, dupDevice = 0;
+                const seenUuid = new Set();
+
+                subs.forEach(s => {
+                    const code = String(s.code || "").toUpperCase();
+                    if (!code) return;
+                    if (existingCodes.has(code)) { dupCode++; return; }
+
+                    const iu = s.install_uuid ? String(s.install_uuid).trim() : null;
+                    const uid = s.bound_user_id ? String(s.bound_user_id).trim() : null;
+
+                    if (iu && (existingUuids.has(iu) || seenUuid.has(iu))) {
+                        dupDevice++; return;
+                    }
+                    if (!iu && uid && existingUids.has(uid)) {
+                        dupDevice++; return;
+                    }
+
+                    if (iu) seenUuid.add(iu);
+                    newCount++;
+                });
+
+                pendingImportData = payload;
+
+                document.getElementById("import-summary").innerHTML = `
+                    <div>📦 إجمالي الاشتراكات في الملف:
+                         <b>${subs.length}</b></div>
+                    <div>📇 جهات الاتصال في الملف:
+                         <b>${(payload.contacts || []).length}</b></div>
+                    <div style="color:var(--success)">
+                         ✅ سجلات جديدة قابلة للإضافة: <b>${newCount}</b></div>
+                    <div style="color:var(--danger)">
+                         ⚠️ أكواد مكررة (ستُتجاهل): <b>${dupCode}</b></div>
+                    <div style="color:var(--danger)">
+                         🚫 أجهزة مكررة (install_uuid/bound_user_id):
+                         <b>${dupDevice}</b></div>
+                    <hr>
+                    <small>سيتم تجاهل أي سجل يحتوي على جهاز مرتبط بكود آخر —
+                    لا يتم إنشاء تكرار لمعرفات الأجهزة.</small>
+                `;
+
+                document.getElementById("import-modal-overlay")
+                        .classList.remove("hidden");
+            } catch (err) {
+                alert(`❌ فشل قراءة الملف: ${err.message}`);
+            } finally {
+                inputEl.value = "";
+            }
+        }
+
+        // تأكيد الاستيراد
+        async function confirmImport() {
+            if (!pendingImportData) return;
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = "جارٍ الاستيراد...";
+            try {
+                const res = await fetch(`${DB_API}/import`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        subscriptions: pendingImportData.subscriptions
+                                    || (Array.isArray(pendingImportData)
+                                         ? pendingImportData : []),
+                        contacts: pendingImportData.contacts || [],
+                    }),
+                });
+                const result = await res.json();
+                if (!res.ok) {
+                    throw new Error(result.detail || "فشل الاستيراد");
+                }
+                alert(
+                    `✅ تم الاستيراد:\n` +
+                    `• أُضيف: ${result.inserted}\n` +
+                    `• تم تجاهله (كود مكرر): ${result.skipped_code}\n` +
+                    `• تم تجاهله (جهاز مكرر): ${result.skipped_device}`
+                );
+                closeImportModal();
+                loadSubs(false);
+            } catch (err) {
+                alert(`❌ ${err.message}`);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "تأكيد الاستيراد 💾";
+            }
+        }
+
+        function closeImportModal(e) {
+            if (e && e.target !== e.currentTarget) return;
+            pendingImportData = null;
+            document.getElementById("import-modal-overlay")
+                    .classList.add("hidden");
+        }
+
+        // CSV → subscriptions
+        function parseCsvToSubs(csv) {
+            const lines = csv.trim().split(/\r?\n/);
+            const headers = lines.shift().split(",").map(h => h.trim());
+            return lines.map(line => {
+                const vals = line.split(",");
+                const obj = {};
+                headers.forEach((h, i) => obj[h] = (vals[i] || "").trim());
+                return obj;
+            });
+        }
     </script>
 </body>
 </html>
