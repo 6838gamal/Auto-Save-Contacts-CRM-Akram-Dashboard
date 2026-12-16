@@ -15,6 +15,7 @@ import csv
 from . import schemas, crud, crud_contacts
 from .database import get_db, init_db, check_db_connection
 from .routers import mobile_api
+from .routers import database as database_router   # ← أُضيف: راوتر قاعدة البيانات
 
 
 @asynccontextmanager
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="لوحة إدارة أكواد الاشتراك", lifespan=lifespan)
 
 app.include_router(mobile_api.router)
+app.include_router(database_router.router)          # ← أُضيف: تسجيل راوتر قاعدة البيانات
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
