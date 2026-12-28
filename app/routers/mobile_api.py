@@ -159,12 +159,44 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
-    """يحوّل أي datetime (مع أو بدون timezone) إلى UTC بأمان لمنع أخطاء المقارنة."""
-    if dt is None:
+def _ensure_utc(value) -> Optional[datetime]:
+    """
+    ✨ يحوّل أي تمثيل للوقت إلى datetime بتوقيت UTC بأمان.
+
+    - None              → None
+    - int / float       → Unix timestamp (ثواني، أو ميلي ثانية إن > 1e12)
+    - str               → ISO 8601 (يدعم اللاحقة 'Z')
+    - datetime          → يُعاد كما هو (مع إضافة UTC إن كان naive)
+    """
+    if value is None:
         return None
+
+    if isinstance(value, bool):
+        # bool subclass من int — نرفضه صراحةً
+        raise TypeError("Unsupported datetime type: bool")
+
+    if isinstance(value, (int, float)):
+        if value > 1e12:          # ميلي ثانية
+            value = value / 1000.0
+        dt = datetime.fromtimestamp(value, tz=timezone.utc)
+
+    elif isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+
+    elif isinstance(value, datetime):
+        dt = value
+
+    else:
+        raise TypeError(f"Unsupported datetime type: {type(value)}")
+
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=timezone.utc)
+
     return dt.astimezone(timezone.utc)
 
 
