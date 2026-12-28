@@ -66,7 +66,7 @@ _DEVICE_COLUMN_MIGRATIONS = [
 
 
 # ═══════════════════════════════════════════════════════════
-#  ✨✨ جديد: أعمدة وجداول الميزات الجديدة
+#  ✨ أعمدة وجداول الميزات الجديدة
 # ═══════════════════════════════════════════════════════════
 
 _FEATURE_MIGRATIONS = [
@@ -91,6 +91,62 @@ _FEATURE_MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS ix_contacts_device ON contacts(device_id)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_phone ON contacts(phone)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_device_saved ON contacts(device_id, saved_at DESC)",
+]
+
+
+# ═══════════════════════════════════════════════════════════
+#  ✨✨ جديد: توحيد أعمدة الوقت (activated_at, expires_at)
+#  يحوّل القيم الرقمية القديمة (Unix timestamp) إلى TIMESTAMPTZ
+#  ويغيّر نوع العمودين نهائياً. آمن للتشغيل المتكرر.
+# ═══════════════════════════════════════════════════════════
+
+_TIME_COLUMN_MIGRATIONS = [
+    # تأكد من وجود العمودين (لقواعد بيانات قديمة جداً)
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ",
+    "ALTER TABLE subscription_codes ADD COLUMN IF NOT EXISTS expires_at   TIMESTAMPTZ",
+
+    # تحويل نوع العمودين من BIGINT/INTEGER إلى TIMESTAMPTZ مع تحويل القيم
+    # نستخدم DO block للتحقق من النوع الحالي قبل التحويل.
+    """
+    DO $$
+    BEGIN
+        -- activated_at
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'subscription_codes'
+              AND column_name = 'activated_at'
+              AND data_type IN ('bigint', 'integer', 'numeric', 'double precision')
+        ) THEN
+            UPDATE subscription_codes
+            SET activated_at = to_timestamp(activated_at::double precision)
+            WHERE activated_at IS NOT NULL;
+
+            ALTER TABLE subscription_codes
+            ALTER COLUMN activated_at TYPE TIMESTAMPTZ
+            USING to_timestamp(activated_at::double precision);
+        END IF;
+
+        -- expires_at
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'subscription_codes'
+              AND column_name = 'expires_at'
+              AND data_type IN ('bigint', 'integer', 'numeric', 'double precision')
+        ) THEN
+            UPDATE subscription_codes
+            SET expires_at = to_timestamp(expires_at::double precision)
+            WHERE expires_at IS NOT NULL;
+
+            ALTER TABLE subscription_codes
+            ALTER COLUMN expires_at TYPE TIMESTAMPTZ
+            USING to_timestamp(expires_at::double precision);
+        END IF;
+    END $$;
+    """,
+
+    # فهارس مفيدة على الأعمدة الزمنية
+    "CREATE INDEX IF NOT EXISTS ix_sub_expires_at ON subscription_codes(expires_at)",
+    "CREATE INDEX IF NOT EXISTS ix_sub_activated_at ON subscription_codes(activated_at)",
 ]
 
 
@@ -134,6 +190,26 @@ def _ensure_feature_columns() -> bool:
         return False
 
 
+def _ensure_time_columns() -> bool:
+    """
+    ✨ يحوّل activated_at و expires_at من BIGINT (Unix timestamp)
+    إلى TIMESTAMPTZ، ويحوّل القيم القديمة.
+    آمن للتشغيل المتكرر.
+    """
+    if engine is None:
+        return False
+    try:
+        with engine.connect() as conn:
+            for stmt in _TIME_COLUMN_MIGRATIONS:
+                conn.execute(text(stmt))
+            conn.commit()
+        logger.info("✅ تم توحيد أعمدة الوقت (activated_at, expires_at) كـ TIMESTAMPTZ")
+        return True
+    except Exception as e:
+        logger.error(f"❌ فشل توحيد أعمدة الوقت: {e}")
+        return False
+
+
 # ═══════════════════════════════════════════════════════════
 #  الفحص والتهيئة
 # ═══════════════════════════════════════════════════════════
@@ -172,6 +248,9 @@ def init_db(max_retries: int = 10, delay: int = 3) -> bool:
 
                 # ✨ أضف أعمدة/جداول الميزات الجديدة
                 _ensure_feature_columns()
+
+                # ✨✨ توحيد أعمدة الوقت (activated_at, expires_at)
+                _ensure_time_columns()
 
                 return True
             except Exception as e:
