@@ -2,8 +2,13 @@ from sqlalchemy import (
     Column, Integer, String, Boolean, BigInteger, DateTime, Text, text,
     ForeignKey, Index,
 )
-from datetime import datetime
+from datetime import datetime, timezone
 from .database import Base
+
+
+def _utcnow():
+    """دالة مساعدة تُرجع الوقت الحالي بتوقيت UTC (timezone-aware)."""
+    return datetime.now(timezone.utc)
 
 
 class Subscription(Base):
@@ -24,11 +29,13 @@ class Subscription(Base):
     bound_user_id = Column(String, nullable=True, index=True)
     bound_ip = Column(String, nullable=True)
 
-    # ✨✨ جديد: الاسم الرباعي
+    # ✨ الاسم الرباعي
     user_fullname = Column(String(120), nullable=True, index=True)
 
-    activated_at = Column(BigInteger, nullable=True)
-    expires_at = Column(BigInteger, nullable=True)
+    # ⚠️ تم تحويلهما من BigInteger إلى DateTime(timezone=True)
+    #    لتوحيدهما مع بقية الأعمدة الزمنية في النموذج.
+    activated_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
 
     notes = Column(String, nullable=False, server_default="")
 
@@ -57,7 +64,7 @@ class Subscription(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=text("NOW()"),
-        onupdate=datetime.utcnow,
+        onupdate=_utcnow,
     )
 
 
@@ -73,13 +80,13 @@ class CodeUsageLog(Base):
     )
     used_by_user_id = Column(String, index=True, nullable=True)
     used_ip = Column(String, nullable=True)
-    used_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True)
+    used_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False, index=True)
 
     __table_args__ = (Index("ix_usage_code_id", "code", "id"),)
 
 
 # ═══════════════════════════════════════════════════════════
-#  ✨✨ جديد: جهات الاتصال
+#  ✨ جهات الاتصال
 # ═══════════════════════════════════════════════════════════
 class Contact(Base):
     __tablename__ = "contacts"
@@ -91,7 +98,7 @@ class Contact(Base):
     email = Column(String(120), nullable=True)
     notes = Column(String, nullable=True)
     extra_json = Column(Text, nullable=True)
-    saved_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True)
+    saved_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
 
     __table_args__ = (
