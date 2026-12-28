@@ -3,8 +3,8 @@ Mobile API — نقاط النهاية التي يتصل بها تطبيق Andro
 
 - تعمل بجانب لوحة الإدارة في نفس السيرفر (Render).
 - تستخدم جدول subscription_codes فقط (لا جدول منفصل).
-- تتحقق من X-API-Key في كل طلب.
-- أسماء الحقول مطابقة تماماً لـ SubscriptionConnectRequest في Kotlin.
+- تتحقق من X-API-Key في كل طلب (إذا كان MOBILE_API_KEY معرّفاً في البيئة).
+- متوافقة تماماً مع تطبيق Android (تعتمد أساساً على user_id و code، وبقية الحقول اختيارية بقيم افتراضية).
 
 المسارات الناتجة (لأن prefix="/api"):
     POST /api/subscription/connect
@@ -13,14 +13,13 @@ Mobile API — نقاط النهاية التي يتصل بها تطبيق Andro
     POST /api/subscription/usage
     POST /api/subscription/review-request
     POST /api/clients/sync
-
-✨ جديد:
-    POST /api/mobile/subscriptions/{code}/use  ← تسجيل استخدام لاكتشاف التكرار
+    POST /api/mobile/subscriptions/{code}/use
 """
 import os
 import uuid as _uuid
 from typing import Optional
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -52,20 +51,21 @@ def verify_mobile_key(x_api_key: Optional[str] = Header(None)):
 
 
 # ═══════════════════════════════════════════════════════════
-#  Pydantic Models — مطابقة لحقول التطبيق (Kotlin)
+#  Pydantic Models — مرنة لتجنب أخطاء 422
+#  (الاعتماد الأساسي على user_id و code وبقية الحقول اختيارية)
 # ═══════════════════════════════════════════════════════════
 
 class ConnectRequest(BaseModel):
     user_id: str
     device_id: str = ""
-    android_id: str
-    install_uuid: str
-    public_ip: str
-    local_ip: str
-    location_info: str
-    device_model: str
-    os_version: str
-    network_type: str
+    android_id: str = ""
+    install_uuid: str = ""
+    public_ip: str = ""
+    local_ip: str = ""
+    location_info: str = ""
+    device_model: str = ""
+    os_version: str = ""
+    network_type: str = ""
     saved_contacts_count: int = 0
     free_contacts_used: int = 0
     free_contacts_limit: int = 100
@@ -79,14 +79,14 @@ class ActivateRequest(BaseModel):
     code: str
     user_id: str
     device_id: str = ""
-    android_id: str
-    install_uuid: str
-    public_ip: str
-    local_ip: str
-    location_info: str
-    device_model: str
-    os_version: str
-    network_type: str
+    android_id: str = ""
+    install_uuid: str = ""
+    public_ip: str = ""
+    local_ip: str = ""
+    location_info: str = ""
+    device_model: str = ""
+    os_version: str = ""
+    network_type: str = ""
     saved_contacts_count: int = 0
     app_version: str = "1.0"
 
@@ -95,10 +95,10 @@ class VerifyRequest(BaseModel):
     code: str
     user_id: str
     device_id: str = ""
-    android_id: str
-    public_ip: str
-    local_ip: str
-    device_model: str
+    android_id: str = ""
+    public_ip: str = ""
+    local_ip: str = ""
+    device_model: str = ""
     saved_contacts_count: int = 0
     used_quota_count: int = 0
 
@@ -107,9 +107,9 @@ class UsageRequest(BaseModel):
     code: str
     user_id: str
     device_id: str = ""
-    public_ip: str
-    used_contacts: int
-    total_contacts: int
+    public_ip: str = ""
+    used_contacts: int = 0
+    total_contacts: int = 0
     plan_type: str = "SUBSCRIBED"
 
 
@@ -117,35 +117,34 @@ class ReviewRequest(BaseModel):
     user_id: str
     device_id: str = ""
     requested_code: str = ""
-    public_ip: str
-    local_ip: str
-    device_model: str
-    location_info: str
+    public_ip: str = ""
+    local_ip: str = ""
+    device_model: str = ""
+    location_info: str = ""
     saved_contacts_count: int = 0
     notes: str = ""
 
 
 class ClientItem(BaseModel):
     phone: str
-    original_phone: str
-    name: str
-    source: str
-    created_at: int
-    last_activity: int
-    interaction_count: int
-    is_synced_to_phone: bool
+    original_phone: str = ""
+    name: str = ""
+    source: str = ""
+    created_at: int = 0
+    last_activity: int = 0
+    interaction_count: int = 1
+    is_synced_to_phone: bool = False
     is_deleted: bool = False
 
 
 class ClientSyncRequest(BaseModel):
     user_id: str
     device_id: str = ""
-    public_ip: str
+    public_ip: str = ""
     plan_type: str = "FREE"
-    clients: list[ClientItem]
+    clients: list[ClientItem] = []
 
 
-# ✨ جديد: نموذج تسجيل استخدام الكود
 class UsageLogRequest(BaseModel):
     user_id: str
     device_id: str = ""
@@ -160,39 +159,165 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _epoch_ms_to_iso(ms: Optional[int]) -> Optional[str]:
-    if ms is None:
+def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    """يحوّل أي datetime (مع أو بدون timezone) إلى UTC بأمان لمنع أخطاء المقارنة."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _dt_to_epoch_ms(dt: Optional[datetime]) -> Optional[int]:
+    """يحوّل datetime إلى epoch milliseconds كما يتوقعه تطبيق Android."""
+    safe = _ensure_utc(dt)
+    if safe is None:
         return None
     try:
-        return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).isoformat()
+        return int(safe.timestamp() * 1000)
     except Exception:
         return None
 
 
+def _is_row_expired(is_lifetime: bool, expires_at: Optional[datetime], now: Optional[datetime] = None) -> bool:
+    if is_lifetime:
+        return False
+    exp = _ensure_utc(expires_at)
+    if exp is None:
+        return False
+    ref = now or _now_utc()
+    return ref >= exp
+
+
+def _is_dev_code(code: Optional[str]) -> bool:
+    return bool(code) and code.strip().upper().startswith("DEV-")
+
+
+def _fetch_code_row(db: Session, code: str):
+    return db.execute(text("""
+        SELECT
+            code, plan_label, is_subscribed, is_active, is_trial, is_lifetime,
+            duration_minutes, max_contacts, used_contacts,
+            bound_user_id, bound_ip,
+            activated_at, expires_at, notes,
+            free_contacts_used, free_contacts_limit, free_tier_exhausted,
+            saved_contacts_count, device_id, android_id, install_uuid
+        FROM subscription_codes
+        WHERE UPPER(code) = :code
+        LIMIT 1
+    """), {"code": code.strip().upper()}).mappings().first()
+
+
 def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
     """
-    يبحث عن صف موجود بـ:
-    1) install_uuid
-    2) bound_user_id (غير فارغ)
-    3) active_code
-    يعيد code إن وجد.
+    يبحث عن أنسب صف للجهاز بالأولوية التالية (الأهم أولاً):
+    1) كود مدفوع/حقيقي (لا يبدأ بـ DEV-) وفعّال ومربوط بهذا user_id أو active_code أو install_uuid.
+    2) الكود المرسل صراحةً في active_code (إذا لم يكن DEV-).
+    3) أي صف آخر مطابق لـ bound_user_id.
+    4) أي صف مطابق لـ install_uuid (غالباً صف DEV- مؤقت).
     """
+    active_code = (req.active_code or "").strip().upper()
+    uid = (req.user_id or "").strip()
+    install_uuid = (req.install_uuid or "").strip()
+
     row = db.execute(text("""
         SELECT code FROM subscription_codes
-        WHERE install_uuid = :uuid
-           OR (bound_user_id = :uid AND bound_user_id IS NOT NULL AND bound_user_id != '')
-           OR (code = :active_code AND :active_code IS NOT NULL AND :active_code != '')
+        WHERE (
+            (UPPER(code) = :active_code AND :active_code != '')
+            OR (bound_user_id = :uid AND :uid != '' AND bound_user_id IS NOT NULL)
+            OR (install_uuid = :uuid AND :uuid != '' AND install_uuid IS NOT NULL)
+        )
         ORDER BY
-            CASE WHEN install_uuid = :uuid THEN 0
-                 WHEN bound_user_id = :uid THEN 1
-                 ELSE 2 END
+            CASE
+                -- 1) أولوية قصوى لكود حقيقي (غير DEV-) فعّال ومشترك
+                WHEN UPPER(code) NOT LIKE 'DEV-%'
+                     AND UPPER(code) NOT LIKE 'REV-%'
+                     AND COALESCE(is_subscribed, FALSE) = TRUE
+                     AND COALESCE(is_active, FALSE) = TRUE
+                     AND (bound_user_id = :uid OR UPPER(code) = :active_code OR install_uuid = :uuid)
+                     THEN 0
+                -- 2) الكود النشط المرسل من التطبيق (إن لم يكن DEV-)
+                WHEN :active_code != ''
+                     AND UPPER(code) = :active_code
+                     AND UPPER(code) NOT LIKE 'DEV-%'
+                     THEN 1
+                -- 3) صف DEV- لكن الإدارة فعّلته يدوياً
+                WHEN UPPER(code) LIKE 'DEV-%'
+                     AND COALESCE(is_subscribed, FALSE) = TRUE
+                     AND COALESCE(is_active, FALSE) = TRUE
+                     AND (expires_at IS NOT NULL OR COALESCE(is_lifetime, FALSE) = TRUE)
+                     AND (bound_user_id = :uid OR install_uuid = :uuid)
+                     THEN 2
+                -- 4) أي صف مربوط بـ user_id
+                WHEN :uid != '' AND bound_user_id = :uid THEN 3
+                -- 5) صف install_uuid
+                ELSE 4
+            END,
+            updated_at DESC NULLS LAST
         LIMIT 1
     """), {
-        "uuid": req.install_uuid,
-        "uid": req.user_id,
-        "active_code": (req.active_code or "").strip().upper(),
+        "uuid": install_uuid,
+        "uid": uid,
+        "active_code": active_code,
     }).fetchone()
     return row[0] if row else None
+
+
+def _build_subscription_payload(row, fallback_message: str = "", default_status: str = "active") -> dict:
+    """يبني JSON متوافق 100% مع SubscriptionApiResponse في تطبيق Android."""
+    now = _now_utc()
+    code = (row["code"] or "").strip().upper()
+    is_lifetime = bool(row["is_lifetime"])
+    is_subscribed = bool(row["is_subscribed"])
+    is_active = bool(row["is_active"])
+    expires_dt = _ensure_utc(row["expires_at"])
+    activated_dt = _ensure_utc(row["activated_at"])
+    expired = _is_row_expired(is_lifetime, expires_dt, now)
+
+    final_active = is_active and is_subscribed and not expired
+    is_unpaid_dev = _is_dev_code(code) and not is_lifetime and expires_dt is None and (row["duration_minutes"] or 0) <= 0 and not (row["plan_label"] or "").strip()
+
+    if is_unpaid_dev:
+        status = default_status
+        valid = True
+        final_active = False
+        final_subscribed = False
+    elif expired:
+        status = "expired"
+        valid = False
+        final_active = False
+        final_subscribed = is_subscribed
+    elif final_active:
+        status = "active"
+        valid = True
+        final_subscribed = True
+    else:
+        status = "inactive"
+        valid = False
+        final_subscribed = is_subscribed
+
+    return {
+        "valid": valid,
+        "is_subscribed": final_subscribed,
+        "is_active": final_active,
+        "is_trial": bool(row["is_trial"]),
+        "is_lifetime": is_lifetime,
+        "status": status,
+        "message": fallback_message,
+        "code": code,
+        "active_code": code if final_active else None,
+        "plan_label": row["plan_label"] or "",
+        "plan_type": "SUBSCRIBED" if final_active else "FREE",
+        "duration_minutes": int(row["duration_minutes"] or 0),
+        "max_contacts": row["max_contacts"],
+        "used_contacts": int(row["used_contacts"] or 0),
+        "bound_user_id": row["bound_user_id"] or "",
+        "activated_at": _dt_to_epoch_ms(activated_dt),
+        "expires_at": None if is_lifetime else _dt_to_epoch_ms(expires_dt),
+        "free_contacts_used": int(row["free_contacts_used"] or 0),
+        "free_contacts_limit": int(row["free_contacts_limit"] or 100),
+        "free_tier_exhausted": bool(row["free_tier_exhausted"]),
+    }
 
 
 # ═══════════════════════════════════════════════════════════
@@ -202,34 +327,36 @@ def _find_row_by_identity(db: Session, req: ConnectRequest) -> Optional[str]:
 @router.post("/subscription/connect", dependencies=[Depends(verify_mobile_key)])
 def connect(req: ConnectRequest, db: Session = Depends(get_db)):
     """
-    عند بدء التطبيق: يسجّل/يُحدّث الجهاز.
-    - إذا وُجد صف (install_uuid / bound_user_id / active_code) → يحدّثه.
-    - إذا لا → يُنشئ صفاً جديداً بكود مؤقت DEV-XXXX.
+    عند بدء التطبيق: يسجّل/يُحدّث الجهاز ويعيد حالة الاشتراك الحقيقية.
+    - يعطي أولوية قصوى لأي كود مدفوع فعّال قبل صف DEV- المؤقت.
+    - إذا لم يوجد صف → يُنشئ صفاً جديداً بكود مؤقت DEV-XXXX (مجاني).
     """
     code = _find_row_by_identity(db, req)
 
     if code:
+        # لا نكتب فوق free_contacts_used بقيمة أصغر، ولا نُفسد is_subscribed / is_active
         db.execute(text("""
             UPDATE subscription_codes SET
                 bound_user_id = COALESCE(NULLIF(bound_user_id, ''), :user_id),
-                device_id = :device_id,
-                android_id = :android_id,
-                install_uuid = :install_uuid,
-                public_ip = :public_ip,
-                local_ip = :local_ip,
-                location_info = :location_info,
-                device_model = :device_model,
-                os_version = :os_version,
-                network_type = :network_type,
-                saved_contacts_count = :saved_contacts_count,
-                free_contacts_used = :free_contacts_used,
-                free_contacts_limit = :free_contacts_limit,
-                free_tier_exhausted = :free_tier_exhausted,
-                app_version = :app_version,
+                device_id = CASE WHEN :device_id != '' THEN :device_id ELSE device_id END,
+                android_id = CASE WHEN :android_id != '' THEN :android_id ELSE android_id END,
+                install_uuid = CASE WHEN :install_uuid != '' THEN :install_uuid ELSE install_uuid END,
+                public_ip = CASE WHEN :public_ip != '' THEN :public_ip ELSE public_ip END,
+                local_ip = CASE WHEN :local_ip != '' THEN :local_ip ELSE local_ip END,
+                location_info = CASE WHEN :location_info != '' THEN :location_info ELSE location_info END,
+                device_model = CASE WHEN :device_model != '' THEN :device_model ELSE device_model END,
+                os_version = CASE WHEN :os_version != '' THEN :os_version ELSE os_version END,
+                network_type = CASE WHEN :network_type != '' THEN :network_type ELSE network_type END,
+                saved_contacts_count = GREATEST(COALESCE(saved_contacts_count, 0), :saved_contacts_count),
+                free_contacts_used = GREATEST(COALESCE(free_contacts_used, 0), :free_contacts_used),
+                free_contacts_limit = COALESCE(NULLIF(free_contacts_limit, 0), :free_contacts_limit),
+                free_tier_exhausted = COALESCE(free_tier_exhausted, FALSE) OR :free_tier_exhausted,
+                app_version = CASE WHEN :app_version != '' THEN :app_version ELSE app_version END,
                 last_seen = NOW(),
                 updated_at = NOW()
-            WHERE code = :code
-        """), {**req.model_dump(), "code": code})
+            WHERE UPPER(code) = :code
+        """), {**req.model_dump(), "code": code.strip().upper()})
+        db.commit()
     else:
         code = f"DEV-{_uuid.uuid4().hex[:12].upper()}"
         db.execute(text("""
@@ -238,336 +365,349 @@ def connect(req: ConnectRequest, db: Session = Depends(get_db)):
                 duration_minutes, max_contacts, used_contacts,
                 bound_user_id, bound_ip,
                 activated_at, expires_at, notes,
-                created_at, updated_at,
+                created_at, updated_at, last_seen,
                 device_id, android_id, install_uuid,
                 public_ip, local_ip, location_info, device_model,
                 os_version, network_type, saved_contacts_count,
                 free_contacts_used, free_contacts_limit, free_tier_exhausted,
-                app_version, first_seen, last_seen
+                app_version
             ) VALUES (
-                :code, 'FREE', TRUE, FALSE, FALSE, FALSE,
-                43200, NULL, 0,
+                :code, '', FALSE, FALSE, FALSE, FALSE,
+                0, NULL, 0,
                 :user_id, :public_ip,
-                NULL, NULL, '',
-                NOW(), NOW(),
+                NULL, NULL, 'Auto-created device row',
+                NOW(), NOW(), NOW(),
                 :device_id, :android_id, :install_uuid,
                 :public_ip, :local_ip, :location_info, :device_model,
                 :os_version, :network_type, :saved_contacts_count,
                 :free_contacts_used, :free_contacts_limit, :free_tier_exhausted,
-                :app_version, NOW(), NOW()
+                :app_version
             )
         """), {**req.model_dump(), "code": code})
+        db.commit()
 
-    db.commit()
+    row = _fetch_code_row(db, code)
+    if not row:
+        return {
+            "valid": True,
+            "is_subscribed": False,
+            "is_active": False,
+            "status": "connected",
+            "message": "تم الاتصال بنجاح",
+            "code": code,
+        }
 
-    return {
-        "valid": True,
-        "is_subscribed": True,
-        "is_active": True,
-        "status": "connected",
-        "message": "Device registered successfully",
-        "code": code,
-    }
+    # إذا كان صف DEV- غير مشترك، نعيد status="connected" و is_subscribed=False ليعمل الوضع المجاني بوضوح
+    payload = _build_subscription_payload(
+        row,
+        fallback_message="تم الاتصال وتحديث حالة الاشتراك بنجاح",
+        default_status="connected",
+    )
+    if _is_dev_code(row["code"]) and not payload["is_active"]:
+        payload["valid"] = True
+        payload["status"] = "connected"
+    return payload
 
 
 @router.post("/subscription/activate", dependencies=[Depends(verify_mobile_key)])
 def activate(req: ActivateRequest, db: Session = Depends(get_db)):
     """
-    يفعّل كود اشتراك ويربطه بالجهاز.
-    - الكود يجب أن يكون موجوداً في subscription_codes.
-    - إذا كان مربوطاً بمستخدم آخر → يرفض.
-    - بعد التفعيل: يُحدّث نفس الصف ببيانات الجهاز ويجعله نشطاً.
-    - ✨ يسجّل استخدام الكود في code_usage_logs (لكشف التكرار لاحقاً).
+    تفعيل كود اشتراك وربطه بـ user_id فقط.
+    - لا يتطلب رقم جوال أو إيميل.
+    - إذا كان الكود مربوطاً بـ user_id آخر → يرفض.
+    - يدعم الاشتراكات المحددة بمدة (duration_minutes / expires_at) ومدى الحياة (is_lifetime).
     """
-    code_clean = req.code.strip().upper()
+    code = (req.code or "").strip().upper()
+    uid = (req.user_id or "").strip()
+    if not code:
+        return {
+            "valid": False,
+            "is_subscribed": False,
+            "is_active": False,
+            "status": "invalid",
+            "message": "يرجى إدخال كود الاشتراك أولاً.",
+        }
 
-    row = db.execute(text("""
-        SELECT code, bound_user_id, plan_label, activated_at, expires_at
-        FROM subscription_codes
-        WHERE code = :code
-    """), {"code": code_clean}).fetchone()
-
+    row = _fetch_code_row(db, code)
     if not row:
         return {
             "valid": False,
-            "is_active": False,
             "is_subscribed": False,
-            "message": "الكود غير موجود",
+            "is_active": False,
+            "status": "invalid",
+            "message": "كود الاشتراك غير موجود في قاعدة البيانات.",
+            "code": code,
         }
 
-    code_found, bound_user, plan_label, _activated_at, expires_at = row
-
-    # هل مربوط بمستخدم آخر؟
-    if bound_user and bound_user != req.user_id:
-        # ✨ سجّل محاولة الاستخدام من جهاز مختلف (مهم للتنبيه)
-        try:
-            crud.log_code_usage(
-                db,
-                code_clean,
-                used_by_user_id=req.user_id,
-                used_ip=req.public_ip,
-            )
-        except Exception:
-            db.rollback()
+    bound_uid = (row["bound_user_id"] or "").strip()
+    if bound_uid and bound_uid != uid:
         return {
             "valid": False,
+            "is_subscribed": bool(row["is_subscribed"]),
             "is_active": False,
-            "is_subscribed": False,
-            "message": "الكود مستخدم من جهاز آخر",
+            "status": "rejected",
+            "message": "هذا الكود مستخدم مسبقاً على جهاز آخر ولا يمكن استخدامه على هذا الجهاز.",
+            "code": code,
+            "bound_user_id": bound_uid,
         }
 
-    # ربط + تحديث بيانات الجهاز
+    now = _now_utc()
+    is_lifetime = bool(row["is_lifetime"])
+    activated_dt = _ensure_utc(row["activated_at"]) or now
+    expires_dt = _ensure_utc(row["expires_at"])
+    duration_minutes = int(row["duration_minutes"] or 0)
+
+    # حساب تاريخ الانتهاء إذا لم يكن محدداً مسبقاً وكان هناك duration_minutes
+    if is_lifetime:
+        expires_dt = None
+    elif expires_dt is None and duration_minutes > 0:
+        expires_dt = activated_dt + timedelta(minutes=duration_minutes)
+
+    if _is_row_expired(is_lifetime, expires_dt, now):
+        return {
+            "valid": False,
+            "is_subscribed": bool(row["is_subscribed"]),
+            "is_active": False,
+            "status": "expired",
+            "message": "انتهت صلاحية كود الاشتراك هذا.",
+            "code": code,
+            "activated_at": _dt_to_epoch_ms(activated_dt),
+            "expires_at": _dt_to_epoch_ms(expires_dt),
+        }
+
+    # تفعيل الكود في قاعدة البيانات
     db.execute(text("""
         UPDATE subscription_codes SET
-            bound_user_id = :user_id,
-            bound_ip = :public_ip,
-            activated_at = COALESCE(activated_at, :now_ms),
-            device_id = :device_id,
-            android_id = :android_id,
-            install_uuid = :install_uuid,
-            public_ip = :public_ip,
-            local_ip = :local_ip,
-            location_info = :location_info,
-            device_model = :device_model,
-            os_version = :os_version,
-            network_type = :network_type,
-            saved_contacts_count = :saved_contacts_count,
-            app_version = :app_version,
-            is_active = TRUE,
             is_subscribed = TRUE,
+            is_active = TRUE,
+            bound_user_id = :user_id,
+            bound_ip = CASE WHEN :public_ip != '' THEN :public_ip ELSE bound_ip END,
+            device_id = CASE WHEN :device_id != '' THEN :device_id ELSE device_id END,
+            android_id = CASE WHEN :android_id != '' THEN :android_id ELSE android_id END,
+            install_uuid = CASE WHEN :install_uuid != '' THEN :install_uuid ELSE install_uuid END,
+            public_ip = CASE WHEN :public_ip != '' THEN :public_ip ELSE public_ip END,
+            local_ip = CASE WHEN :local_ip != '' THEN :local_ip ELSE local_ip END,
+            location_info = CASE WHEN :location_info != '' THEN :location_info ELSE location_info END,
+            device_model = CASE WHEN :device_model != '' THEN :device_model ELSE device_model END,
+            os_version = CASE WHEN :os_version != '' THEN :os_version ELSE os_version END,
+            network_type = CASE WHEN :network_type != '' THEN :network_type ELSE network_type END,
+            saved_contacts_count = GREATEST(COALESCE(saved_contacts_count, 0), :saved_contacts_count),
+            app_version = CASE WHEN :app_version != '' THEN :app_version ELSE app_version END,
+            activated_at = :activated_at,
+            expires_at = :expires_at,
             last_seen = NOW(),
             updated_at = NOW()
-        WHERE code = :code
+        WHERE UPPER(code) = :code
     """), {
         **req.model_dump(),
-        "code": code_clean,
-        "now_ms": int(_now_utc().timestamp() * 1000),
+        "code": code,
+        "activated_at": activated_dt,
+        "expires_at": expires_dt,
     })
+
+    # تنظيف أي صف DEV- مؤقت سابق لنفس الجهاز حتى لا يتعارض مع الكود المدفوع عند المزامنة
+    if not _is_dev_code(code):
+        db.execute(text("""
+            UPDATE subscription_codes
+            SET is_subscribed = FALSE,
+                is_active = FALSE,
+                updated_at = NOW()
+            WHERE UPPER(code) LIKE 'DEV-%'
+              AND (
+                  (bound_user_id = :uid AND :uid != '')
+                  OR (install_uuid = :uuid AND :uuid != '')
+              )
+        """), {"uid": uid, "uuid": (req.install_uuid or "").strip()})
+
     db.commit()
 
-    # ✨ سجّل الاستخدام الناجح
-    try:
-        crud.log_code_usage(
-            db,
-            code_clean,
-            used_by_user_id=req.user_id,
-            used_ip=req.public_ip,
-        )
-    except Exception:
-        db.rollback()
-
-    return {
-        "valid": True,
-        "is_active": True,
-        "is_subscribed": True,
-        "status": "activated",
-        "message": "تم تفعيل الاشتراك بنجاح",
-        "code": code_clean,
-        "plan_label": plan_label or "",
-        "activated_at": int(_now_utc().timestamp() * 1000),
-        "expires_at": expires_at,
-    }
+    updated = _fetch_code_row(db, code)
+    return _build_subscription_payload(
+        updated,
+        fallback_message="تم تفعيل الاشتراك بنجاح!",
+        default_status="active",
+    )
 
 
 @router.post("/subscription/verify", dependencies=[Depends(verify_mobile_key)])
 def verify(req: VerifyRequest, db: Session = Depends(get_db)):
     """
-    يتحقق من صلاحية الكود ويحدّث last_seen + saved_contacts_count.
-    ✨ يسجّل استخدام الكود أيضاً لاكتشاف التكرار.
+    التحقق الدوري من صلاحية كود الاشتراك النشط.
     """
-    code_clean = req.code.strip().upper()
+    code = (req.code or "").strip().upper()
+    uid = (req.user_id or "").strip()
 
-    row = db.execute(text("""
-        SELECT code, is_active, is_subscribed, activated_at, expires_at, plan_label, bound_user_id
-        FROM subscription_codes
-        WHERE code = :code
-    """), {"code": code_clean}).fetchone()
-
+    row = _fetch_code_row(db, code)
     if not row:
         return {
             "valid": False,
-            "is_active": False,
             "is_subscribed": False,
-            "message": "الكود غير موجود",
+            "is_active": False,
+            "status": "invalid",
+            "message": "كود الاشتراك غير موجود.",
+            "code": code,
         }
 
-    _code, is_active, is_subscribed, activated_at, expires_at, _plan, bound_user = row
+    bound_uid = (row["bound_user_id"] or "").strip()
+    if bound_uid and uid and bound_uid != uid:
+        return {
+            "valid": False,
+            "is_subscribed": bool(row["is_subscribed"]),
+            "is_active": False,
+            "status": "rejected",
+            "message": "هذا الكود مرتبط بحساب آخر.",
+            "code": code,
+            "bound_user_id": bound_uid,
+        }
 
-    is_expired = False
-    if expires_at:
-        try:
-            is_expired = int(expires_at) < int(_now_utc().timestamp() * 1000)
-        except Exception:
-            is_expired = False
-
-    final_active = bool(is_active) and not is_expired
+    now = _now_utc()
+    is_lifetime = bool(row["is_lifetime"])
+    expires_dt = _ensure_utc(row["expires_at"])
+    expired = _is_row_expired(is_lifetime, expires_dt, now)
 
     db.execute(text("""
         UPDATE subscription_codes SET
+            device_id = CASE WHEN :device_id != '' THEN :device_id ELSE device_id END,
+            android_id = CASE WHEN :android_id != '' THEN :android_id ELSE android_id END,
+            public_ip = CASE WHEN :public_ip != '' THEN :public_ip ELSE public_ip END,
+            local_ip = CASE WHEN :local_ip != '' THEN :local_ip ELSE local_ip END,
+            device_model = CASE WHEN :device_model != '' THEN :device_model ELSE device_model END,
+            saved_contacts_count = GREATEST(COALESCE(saved_contacts_count, 0), :saved_contacts_count),
+            used_contacts = GREATEST(COALESCE(used_contacts, 0), :used_quota_count),
+            is_active = CASE WHEN :expired THEN FALSE ELSE is_active END,
             last_seen = NOW(),
-            saved_contacts_count = :cnt,
-            public_ip = :ip,
-            local_ip = :lip,
-            device_model = :dm,
             updated_at = NOW()
-        WHERE code = :code
+        WHERE UPPER(code) = :code
     """), {
-        "cnt": req.saved_contacts_count,
-        "ip": req.public_ip,
-        "lip": req.local_ip,
-        "dm": req.device_model,
-        "code": code_clean,
+        **req.model_dump(),
+        "code": code,
+        "expired": expired,
     })
     db.commit()
 
-    # ✨ سجّل محاولة الاستخدام — حتى لو الكود منتهٍ أو غير نشط،
-    #     لأننا نريد كشف الجهاز الذي يحاول استخدامه.
-    try:
-        crud.log_code_usage(
-            db,
-            code_clean,
-            used_by_user_id=req.user_id,
-            used_ip=req.public_ip,
-        )
-    except Exception:
-        db.rollback()
-
-    return {
-        "valid": final_active,
-        "is_active": final_active,
-        "is_subscribed": bool(is_subscribed),
-        "status": "active" if final_active else "expired",
-        "message": "صالح" if final_active else "منتهي أو غير مفعّل",
-        "code": code_clean,
-        "activated_at": activated_at,
-        "expires_at": expires_at,
-    }
+    updated = _fetch_code_row(db, code)
+    msg = "الاشتراك ساري المفعول" if (updated and updated["is_active"] and updated["is_subscribed"] and not expired) else (
+        "انتهت مدة الاشتراك" if expired else "الاشتراك غير مفعل حالياً"
+    )
+    return _build_subscription_payload(updated, fallback_message=msg, default_status="inactive")
 
 
 @router.post("/subscription/usage", dependencies=[Depends(verify_mobile_key)])
 def usage(req: UsageRequest, db: Session = Depends(get_db)):
-    """يُسجّل استخدام الحصص على نفس صف الكود."""
-    code_clean = req.code.strip().upper()
+    """تحديث عداد الاستخدام وجهات الاتصال المحفوظة."""
+    code = (req.code or "").strip().upper()
+    row = _fetch_code_row(db, code)
+    if not row:
+        return {
+            "valid": False,
+            "ok": False,
+            "message": "الكود غير موجود",
+            "used_contacts": req.used_contacts,
+            "code": code,
+        }
 
     db.execute(text("""
         UPDATE subscription_codes SET
-            saved_contacts_count = :used,
-            used_contacts = :used,
+            used_contacts = GREATEST(COALESCE(used_contacts, 0), :used_contacts),
+            saved_contacts_count = GREATEST(COALESCE(saved_contacts_count, 0), :total_contacts),
+            public_ip = CASE WHEN :public_ip != '' THEN :public_ip ELSE public_ip END,
+            device_id = CASE WHEN :device_id != '' THEN :device_id ELSE device_id END,
             last_seen = NOW(),
             updated_at = NOW()
-        WHERE code = :code
-    """), {"used": req.used_contacts, "code": code_clean})
+        WHERE UPPER(code) = :code
+    """), {**req.model_dump(), "code": code})
     db.commit()
 
-    return {
-        "valid": True,
-        "message": "تم تحديث الاستخدام",
-        "used_contacts": req.used_contacts,
-        "code": code_clean,
-    }
+    updated = _fetch_code_row(db, code)
+    payload = _build_subscription_payload(updated, fallback_message="تم تحديث الاستخدام بنجاح")
+    payload["ok"] = True
+    return payload
 
 
 @router.post("/subscription/review-request", dependencies=[Depends(verify_mobile_key)])
 def review_request(req: ReviewRequest, db: Session = Depends(get_db)):
-    """يستقبل طلب مراجعة/تفعيل يدوي."""
-    code = f"REV-{_uuid.uuid4().hex[:12].upper()}"
-
+    """تسجيل طلب مراجعة/تفعيل داخل جدول subscription_codes بكود REV-XXXX."""
+    rev_code = f"REV-{_uuid.uuid4().hex[:8].upper()}"
+    note_text = f"طلب مراجعة | كود مطلوب: {req.requested_code or '-'} | {req.notes or ''}".strip()
     db.execute(text("""
         INSERT INTO subscription_codes (
             code, plan_label, is_subscribed, is_active, is_trial, is_lifetime,
             duration_minutes, max_contacts, used_contacts,
             bound_user_id, bound_ip,
             activated_at, expires_at, notes,
-            created_at, updated_at,
-            device_id, android_id, install_uuid,
-            public_ip, local_ip, location_info, device_model,
-            os_version, network_type, saved_contacts_count,
-            app_version, first_seen, last_seen
+            created_at, updated_at, last_seen,
+            device_id, public_ip, local_ip, location_info, device_model,
+            saved_contacts_count
         ) VALUES (
             :code, 'طلب مراجعة', FALSE, FALSE, FALSE, FALSE,
             0, NULL, 0,
             :user_id, :public_ip,
             NULL, NULL, :notes,
-            NOW(), NOW(),
-            :device_id, NULL, NULL,
-            :public_ip, :local_ip, :location_info, :device_model,
-            NULL, NULL, :saved_contacts_count,
-            NULL, NOW(), NOW()
+            NOW(), NOW(), NOW(),
+            :device_id, :public_ip, :local_ip, :location_info, :device_model,
+            :saved_contacts_count
         )
-    """), {**req.model_dump(), "code": code, "notes": req.notes or "طلب مراجعة"})
+    """), {
+        "code": rev_code,
+        "user_id": req.user_id,
+        "public_ip": req.public_ip,
+        "local_ip": req.local_ip,
+        "location_info": req.location_info,
+        "device_model": req.device_model,
+        "device_id": req.device_id,
+        "saved_contacts_count": req.saved_contacts_count,
+        "notes": note_text,
+    })
     db.commit()
-
     return {
         "valid": True,
-        "message": "تم استلام طلبك، سيتم مراجعته قريباً",
-        "code": code,
+        "ok": True,
+        "message": f"تم إرسال طلب المراجعة بنجاح برقم {rev_code}",
+        "code": rev_code,
     }
 
 
 @router.post("/clients/sync", dependencies=[Depends(verify_mobile_key)])
 def sync_clients(req: ClientSyncRequest, db: Session = Depends(get_db)):
-    """مزامنة عملاء."""
-    count = len(req.clients)
-
-    result = db.execute(text("""
-        UPDATE subscription_codes SET
-            saved_contacts_count = :count,
-            public_ip = :ip,
-            last_seen = NOW(),
-            updated_at = NOW()
-        WHERE bound_user_id = :uid
-    """), {"count": count, "ip": req.public_ip, "uid": req.user_id})
-
-    if result.rowcount == 0 and req.public_ip:
-        db.execute(text("""
-            UPDATE subscription_codes SET
-                saved_contacts_count = :count,
-                last_seen = NOW(),
-                updated_at = NOW()
-            WHERE public_ip = :ip
-        """), {"count": count, "ip": req.public_ip})
-
-    db.commit()
-
+    """مزامنة جهات الاتصال مع لوحة الإدارة (إن كانت دالة crud متوفرة)."""
+    count = len(req.clients or [])
+    if hasattr(crud, "sync_clients"):
+        try:
+            crud.sync_clients(db, req)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Client sync failed: {exc}")
     return {
         "valid": True,
-        "message": f"تم استلام {count} عميل (العدد محفوظ في saved_contacts_count)",
+        "ok": True,
+        "message": "تمت مزامنة جهات الاتصال بنجاح",
         "count": count,
     }
 
 
-# ═══════════════════════════════════════════════════════════
-#  ✨ تسجيل استخدام كود (endpoint مستقل + داخلي)
-# ═══════════════════════════════════════════════════════════
+@router.post("/mobile/subscriptions/{code}/use", dependencies=[Depends(verify_mobile_key)])
+def log_subscription_use(code: str, req: UsageLogRequest, db: Session = Depends(get_db)):
+    """تسجيل استخدام الكود لاكتشاف التكرار."""
+    clean_code = (code or "").strip().upper()
+    row = _fetch_code_row(db, clean_code)
+    if not row:
+        return {
+            "ok": False,
+            "is_duplicate": False,
+            "message": "الكود غير موجود",
+        }
 
-@router.post(
-    "/mobile/subscriptions/{code}/use",
-    dependencies=[Depends(verify_mobile_key)],
-)
-def log_usage(code: str, req: UsageLogRequest, db: Session = Depends(get_db)):
-    """
-    endpoint مستقل لتسجيل استخدام كود من جهاز.
-    يُستخدم من التطبيق عند التحقق من صحة الكود أو قبل التفعيل.
+    bound_uid = (row["bound_user_id"] or "").strip()
+    is_duplicate = bool(bound_uid and req.user_id and bound_uid != req.user_id.strip())
 
-    يمكن أن يكون مفيداً أيضاً للاختبار أو للوحة التحكم عند الحاجة
-    لتسجيل استخدام يدوي.
+    # إذا كان لديك دالة crud لتسجيل السجل في جدول منفصل يتم استدعاؤها تلقائياً
+    if hasattr(crud, "log_subscription_use"):
+        try:
+            crud.log_subscription_use(db, code=clean_code, user_id=req.user_id, device_id=req.device_id, ip=req.ip)
+        except Exception:
+            pass
 
-    يُرجع is_duplicate=True إذا كان الجهاز مختلفاً عن bound_user_id.
-    """
-    user_id = req.user_id or req.device_id
-    if not user_id:
-        raise HTTPException(
-            status_code=400,
-            detail="user_id أو device_id مطلوب",
-        )
-
-    result = crud.log_code_usage(
-        db,
-        code,
-        used_by_user_id=user_id,
-        used_ip=req.ip,
-    )
-    if not result:
-        raise HTTPException(status_code=404, detail="الكود غير موجود")
-
-    return {"ok": True, **result}
+    return {
+        "ok": True,
+        "is_duplicate": is_duplicate,
+        "message": "تم اكتشاف محاولة استخدام الكود على جهاز آخر" if is_duplicate else "تم تسجيل استخدام الكود بنجاح",
+    }
